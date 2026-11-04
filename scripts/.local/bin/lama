@@ -84,9 +84,25 @@ MODELS: dict[str, Model] = {
         presence_penalty=1.5,
         reasoning="off",
     ),
-    "nemotron-3.5": Model(
+    "nemotron-3.5-lightning": Model(
         repo="unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF",
         temp=0.6,
+    ),
+    "nemotron-3.5-bolt": Model(
+        repo="unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF",
+        quant="UD-IQ2_XXS",
+        ctx_size=131072,
+        vision=True,
+    ),
+    "nemotron-3.5-bolt-e4b": Model(
+        repo="nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB",
+        quant="Q4_K_M",
+        ctx_size=65536,
+    ),
+    "flint": Model(
+        repo="unsloth/flint-GGUF",
+        top_k=20,
+        min_p=0.0,
     ),
     "gemma-4-26b": Model(
         repo="unsloth/gemma-4-26B-A4B-it-GGUF",
@@ -98,10 +114,13 @@ MODELS: dict[str, Model] = {
     ),
     "gemma-4-31b": Model(
         repo="unsloth/gemma-4-31B-it-GGUF",
+        ctx_size=131072,
         vision=True,
+        reasoning="off",
     ),
     "gemma-4-31b-thinking": Model(
         repo="unsloth/gemma-4-31B-it-GGUF",
+        ctx_size=131072,
         vision=True,
     ),
 }
@@ -138,6 +157,7 @@ def serve_model(code: str, host: str, port: str) -> None:
         "--alias", alias_name,
         "--host", host,
         "--port", port,
+        "--cors-origins", f"{host}:{port}",
         "--threads", "-1",
         "--n-gpu-layers", "999",
         "--ctx-size", str(model.ctx_size),
@@ -151,7 +171,6 @@ def serve_model(code: str, host: str, port: str) -> None:
         "--cache-type-v", "q8_0",
         "--batch-size", "4096",
         "--ubatch-size", "1024",
-        "--prio", "3",
         "--reasoning", model.reasoning,
     ]
 
@@ -197,15 +216,18 @@ def main() -> None:
 
     list_parser = subparsers.add_parser("list", help="List supported models")
     list_parser.add_argument("--all", action="store_true", help="Show full details")
+    list_parser.set_defaults(func=lambda args: list_models(args.all))
 
     serve_parser = subparsers.add_parser("serve", help="Start llama.cpp server for a model")
     serve_parser.add_argument("model_code", help="Model code to serve")
     serve_parser.add_argument("--host", default="127.0.0.1", help="Host to serve on")
     serve_parser.add_argument("--port", default="9931", help="Port to serve on")
+    serve_parser.set_defaults(func=lambda args: serve_model(args.model_code, args.host, args.port))
 
     update_parser = subparsers.add_parser("update", help="Update model from Hugging Face")
     update_parser.add_argument("model_code", help="Model code to update")
     update_parser.add_argument("--force", action="store_true", help="Force download")
+    update_parser.set_defaults(func=lambda args: update_model(args.model_code, force=args.force))
 
     args = parser.parse_args()
 
@@ -213,12 +235,11 @@ def main() -> None:
         parser.print_help()
         sys.exit(1)
 
-    if args.command == "list":
-        list_models(args.all)
-    elif args.command == "serve":
-        serve_model(args.model_code, args.host, args.port)
-    elif args.command == "update":
-        update_model(args.model_code, force=args.force)
+    try:
+        args.func(args)
+    except KeyboardInterrupt:
+        print("Good bye", file=sys.stderr)
+        sys.exit(0)
 
 
 if __name__ == "__main__":
